@@ -158,6 +158,9 @@ Yes — the Express server exposes a REST API at `/api/`. The web frontend is it
 
 ## Changelog
 
+### 2026-11-21 — v1.32.0
+- **Feature**: PWA (Progressive Web App) — Tally can now be installed on iOS and Android from the browser. Generates a service worker (Workbox) with offline fallback and network-first API caching. Full icon set at 9 sizes. iOS home-screen app support via apple-mobile-web-app meta tags. Nginx updated to serve `sw.js` with `no-cache` headers and `.webmanifest` with the correct MIME type.
+
 ### 2026-11-18 — v1.31.0
 - **Feature**: Inline attachment viewer — click the 📎 indicator on any register row to expand a panel showing all attached files with download buttons, without opening the full edit form.
 - **Feature**: Register filter bar — text search (payee/memo), "FSA only" toggle, and "Has receipt" toggle. All filters are server-side so they work correctly across paginated data.
