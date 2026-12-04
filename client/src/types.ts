@@ -1,7 +1,13 @@
+export type AccountType = 'checking' | 'savings' | 'credit' | 'investment' | 'loan';
+
+// Credit cards and loans hold money owed, stored as a negative balance.
+export const isLiability = (type: AccountType | string | undefined): boolean =>
+  type === 'credit' || type === 'loan';
+
 export interface Account {
   id: number;
   name: string;
-  type: 'checking' | 'savings' | 'credit' | 'investment';
+  type: AccountType;
   initial_balance: number;
   balance: number;
   is_hidden?: boolean;

@@ -10,6 +10,7 @@ const TYPE_ICONS: Record<string, string> = {
   savings:    '💰',
   credit:     '💳',
   investment: '📈',
+  loan:       '🏠',
 };
 
 interface Props {
@@ -104,6 +105,7 @@ export default function Sidebar({ accounts, view, user, open, onViewChange, onAc
       <option value="savings">Savings</option>
       <option value="credit">Credit Card</option>
       <option value="investment">Investment</option>
+      <option value="loan">Loan / Mortgage</option>
     </>
   );
 

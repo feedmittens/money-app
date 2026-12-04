@@ -158,6 +158,17 @@ Yes — the Express server exposes a REST API at `/api/`. The web frontend is it
 
 ## Changelog
 
+### 2026-12-04 — v1.33.0
+- **Fix**: Plaid-linked account balances now match the bank. Every sync calls Plaid `accountsGet` and re-derives `initial_balance` so that `initial_balance + SUM(transactions)` equals the institution's current balance (stored on `plaid_accounts.current_balance`). Previously the starting balance was set once at link time and drifted as transactions back-filled.
+- **Fix**: loans and mortgages are liabilities. New `loan` account type (schema CHECK updated); Plaid `loan` accounts link as `loan` with a negative balance, and existing Plaid loans linked as checking are corrected on the next sync. Net worth, Dashboard, register, AI snapshot treat `loan` like `credit` via a shared `isLiability` helper.
+- **Fix**: transfers between linked accounts are paired. After each sync, unpaired Plaid rows with opposite amounts on different accounts within 4 days, where at least one leg looks like a transfer (Plaid `TRANSFER_*` / card payment category or payee text), are linked via `transfer_account_id` / `transfer_peer_id`. Uncategorized transfer legs are excluded from the spending and monthly income/expense reports, so card payments, HELOC draws and savings moves no longer count twice.
+- **Feature**: Plaid categories. New rows store Plaid's `personal_finance_category` (`transactions.plaid_category`) and fall back to it for a category when payee history has no match (income PFCs only map to income categories, everything else only to expense categories; transfers stay uncategorized).
+- **Fix**: payee history matching now also tries a normalized payee (digits, card/ref numbers and punctuation stripped), so "AMZN Mktp US*2K4…" style payees pick up past categories.
+- **Fix**: AI auto-categorize loaded every user's categories instead of only the current user's; now scoped by `user_id`.
+- **Fix**: cash-flow forecast defaults to visible checking and savings accounts when no account filter is given, instead of including credit cards and loans.
+- **Fix**: relinking a Plaid item reuses the existing Tally account for a known `plaid_account_id` instead of creating a duplicate.
+- **Ops**: `server/scripts/plaid-resync.js` — one-time repair that resets each user's Plaid cursors, re-syncs (back-filling `plaid_category`, balances and transfer pairs) and re-runs history categorization. Run once on each environment after deploy.
+
 ### 2026-11-21 — v1.32.0
 - **Feature**: PWA (Progressive Web App) — Tally can now be installed on iOS and Android from the browser. Generates a service worker (Workbox) with offline fallback and network-first API caching. Full icon set at 9 sizes. iOS home-screen app support via apple-mobile-web-app meta tags. Nginx updated to serve `sw.js` with `no-cache` headers and `.webmanifest` with the correct MIME type.
 

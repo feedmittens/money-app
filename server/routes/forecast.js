@@ -8,6 +8,17 @@ const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 
 // ── Monthly aggregate forecast ─────────────────────────────────────────────────
 
+// With no account filter, forecast cash on hand (visible checking + savings).
+// Summing every account would fold in credit cards, loans and retirement
+// accounts, which a cash-flow forecast shouldn't include.
+async function cashAccountIds(userId) {
+  const rows = (await pool.query(
+    `SELECT id FROM accounts WHERE user_id = $1 AND type IN ('checking','savings') AND is_hidden = FALSE`,
+    [userId]
+  )).rows;
+  return rows.length ? rows.map(r => r.id) : [-1];
+}
+
 router.get('/', wrap(async (req, res) => {
   const userId     = req.userId;
   const months     = Math.min(parseInt(req.query.months || '12', 10), 36);
@@ -15,7 +26,7 @@ router.get('/', wrap(async (req, res) => {
   const now        = new Date();
   const accountIds = req.query.accounts
     ? req.query.accounts.split(',').map(Number).filter(Boolean)
-    : null;
+    : await cashAccountIds(userId);
 
   const balRow = accountIds
     ? (await pool.query(`
@@ -169,7 +180,7 @@ router.get('/detail', wrap(async (req, res) => {
   const endStr     = end.toISOString().slice(0, 10);
   const accountIds = req.query.accounts
     ? req.query.accounts.split(',').map(Number).filter(Boolean)
-    : null;
+    : await cashAccountIds(userId);
 
   // Current balance
   const balRow = accountIds

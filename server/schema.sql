@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id              SERIAL PRIMARY KEY,
   user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name            TEXT    NOT NULL,
-  type            TEXT    NOT NULL CHECK (type IN ('checking','savings','credit','investment')),
+  type            TEXT    NOT NULL CHECK (type IN ('checking','savings','credit','investment','loan')),
   initial_balance DECIMAL(15,2) DEFAULT 0,
   is_hidden       BOOLEAN DEFAULT FALSE,
   created_at      TIMESTAMPTZ DEFAULT NOW()
@@ -185,6 +185,26 @@ CREATE TABLE IF NOT EXISTS plaid_accounts (
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS plaid_transaction_id TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_plaid_id
   ON transactions(plaid_transaction_id) WHERE plaid_transaction_id IS NOT NULL;
+
+-- Migration: loan accounts (mortgage, HELOC, auto/student loans). Earlier
+-- versions stored Plaid loans as 'checking', which counted debt as an asset.
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_type_check
+  CHECK (type IN ('checking','savings','credit','investment','loan'));
+
+-- Migration: what Plaid says about each linked account, refreshed every sync.
+-- current_balance is Plaid's raw (unsigned) number; accounts.initial_balance is
+-- recomputed from it so Tally's balance always matches the bank.
+ALTER TABLE plaid_accounts ADD COLUMN IF NOT EXISTS plaid_type         TEXT;
+ALTER TABLE plaid_accounts ADD COLUMN IF NOT EXISTS plaid_subtype      TEXT;
+ALTER TABLE plaid_accounts ADD COLUMN IF NOT EXISTS current_balance    DECIMAL(15,2);
+ALTER TABLE plaid_accounts ADD COLUMN IF NOT EXISTS balance_updated_at TIMESTAMPTZ;
+
+-- Migration: Plaid's own category for each synced transaction
+-- (personal_finance_category.detailed), used to pick a Tally category and to
+-- spot transfers between the user's accounts.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS plaid_category TEXT;
+CREATE INDEX IF NOT EXISTS idx_txn_transfer_peer ON transactions(transfer_peer_id) WHERE transfer_peer_id IS NOT NULL;
 
 -- ── FSA accounts (Dependent Care / Medical) ─────────────────────────────────────
 -- Not a real bank account — tracks an annual pre-tax election, how much has been

@@ -1,5 +1,13 @@
 const pool      = require('../pg');
 const Anthropic  = require('@anthropic-ai/sdk');
+const { normalizePayee, isTransferLike } = require('./plaidHelpers');
+
+// SQL twin of plaidHelpers.normalizePayee: lowercase, digits/punctuation → space.
+const NORM_SQL = col => `btrim(regexp_replace(regexp_replace(lower(${col}), '[^a-z& ]+', ' ', 'g'), '\\s+', ' ', 'g'))`;
+
+// A normalized payee is only safe to match on when it's specific enough:
+// "check 1510" normalizes to "check", which would lump every check together.
+const usableNormalized = n => n.includes(' ') && n.length >= 6;
 
 // Tier 1: look up the most-used category for this payee from existing transactions.
 async function getHistoryCategory(userId, payee) {
@@ -10,7 +18,21 @@ async function getHistoryCategory(userId, payee) {
      GROUP BY category_id ORDER BY cnt DESC LIMIT 1`,
     [userId, payee]
   );
-  return result.rows[0]?.category_id ?? null;
+  if (result.rows[0]) return result.rows[0].category_id;
+
+  // Bank payees often differ only by confirmation numbers or dates; retry with
+  // those stripped. Transfers are skipped: they're linked, not categorized.
+  const norm = normalizePayee(payee);
+  if (!usableNormalized(norm) || isTransferLike(null, payee)) return null;
+  const fuzzy = await pool.query(
+    `SELECT category_id, COUNT(*) AS cnt
+     FROM transactions
+     WHERE user_id = $1 AND ${NORM_SQL('payee')} = $2 AND category_id IS NOT NULL
+       AND transfer_peer_id IS NULL
+     GROUP BY category_id ORDER BY cnt DESC LIMIT 1`,
+    [userId, norm]
+  );
+  return fuzzy.rows[0]?.category_id ?? null;
 }
 
 // Tier 1 batch: update all uncategorized Plaid transactions in one SQL pass.
@@ -36,7 +58,29 @@ async function batchHistoryCategorize(userId) {
        AND t.category_id IS NULL`,
     [userId]
   );
-  return result.rowCount;
+
+  // Second pass on payees with confirmation numbers stripped (see getHistoryCategory).
+  const fuzzy = await pool.query(
+    `WITH history AS (
+       SELECT ${NORM_SQL('payee')} AS payee_norm, category_id,
+              ROW_NUMBER() OVER (PARTITION BY ${NORM_SQL('payee')} ORDER BY COUNT(*) DESC) AS rn
+       FROM transactions
+       WHERE user_id = $1 AND category_id IS NOT NULL AND transfer_peer_id IS NULL
+       GROUP BY ${NORM_SQL('payee')}, category_id
+     )
+     UPDATE transactions t
+     SET category_id = h.category_id
+     FROM history h
+     WHERE ${NORM_SQL('t.payee')} = h.payee_norm
+       AND h.rn = 1
+       AND position(' ' in h.payee_norm) > 0 AND length(h.payee_norm) >= 6
+       AND t.user_id = $1
+       AND t.plaid_transaction_id IS NOT NULL
+       AND t.category_id IS NULL
+       AND t.transfer_peer_id IS NULL`,
+    [userId]
+  );
+  return result.rowCount + fuzzy.rowCount;
 }
 
 // Tier 2: ask Claude Haiku to pick a category from the user's list.
@@ -81,7 +125,7 @@ async function batchAICategorize(userId) {
   }
 
   // Fetch the user's category list once
-  const catRows = (await pool.query('SELECT id, name FROM categories ORDER BY name')).rows;
+  const catRows = (await pool.query('SELECT id, name FROM categories WHERE user_id = $1 ORDER BY name', [userId])).rows;
 
   // Get distinct payees still needing a category
   const pending = (await pool.query(
@@ -89,7 +133,8 @@ async function batchAICategorize(userId) {
      FROM transactions
      WHERE user_id = $1
        AND plaid_transaction_id IS NOT NULL
-       AND category_id IS NULL`,
+       AND category_id IS NULL
+       AND transfer_peer_id IS NULL`,
     [userId]
   )).rows.map(r => r.payee);
 

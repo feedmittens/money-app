@@ -8,6 +8,11 @@ router.use(requireAuth);
 const uid  = req => req.userId;
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 
+// Money moving between the user's own accounts (a card payment, savings →
+// checking) is neither income nor spending. A transfer leg the user gave a
+// category to (e.g. a mortgage payment filed under "Mortgage") still counts.
+const NOT_PLAIN_TRANSFER = '(t.transfer_account_id IS NULL OR t.category_id IS NOT NULL)';
+
 // ── Transaction list (paginated) ──────────────────────────────────────────────
 router.get('/', wrap(async (req, res) => {
   const { account_id, month, fsa_only, has_attachments, search } = req.query;
@@ -402,6 +407,7 @@ router.get('/reports/spending', wrap(async (req, res) => {
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     WHERE t.user_id=$1 AND t.amount < 0 AND t.date >= $2 AND t.date <= $3
+      AND ${NOT_PLAIN_TRANSFER}
     GROUP BY t.category_id, c.name, c.color
     ORDER BY total ASC
   `, [uid(req), from, to]);
@@ -414,8 +420,8 @@ router.get('/reports/monthly', wrap(async (req, res) => {
       SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END)       AS income,
       SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END)  AS expenses,
       SUM(amount) AS net
-    FROM transactions
-    WHERE user_id=$1
+    FROM transactions t
+    WHERE user_id=$1 AND ${NOT_PLAIN_TRANSFER}
     GROUP BY month
     ORDER BY month DESC
     LIMIT 24

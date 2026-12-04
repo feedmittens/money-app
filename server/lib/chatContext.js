@@ -53,7 +53,10 @@ async function buildContext(userId) {
          WHERE a.user_id=$1 AND a.type IN ('checking','savings','investment') AND a.is_hidden = FALSE) AS assets,
         (SELECT COALESCE(ABS(SUM(initial_balance + bal.total)), 0) FROM accounts a
          LEFT JOIN LATERAL (SELECT COALESCE(SUM(amount),0) AS total FROM transactions WHERE account_id=a.id) bal ON true
-         WHERE a.user_id=$1 AND a.type = 'credit' AND a.is_hidden = FALSE AND (initial_balance + bal.total) < 0) AS cc_debt
+         WHERE a.user_id=$1 AND a.type = 'credit' AND a.is_hidden = FALSE AND (initial_balance + bal.total) < 0) AS cc_debt,
+        (SELECT COALESCE(ABS(SUM(initial_balance + bal.total)), 0) FROM accounts a
+         LEFT JOIN LATERAL (SELECT COALESCE(SUM(amount),0) AS total FROM transactions WHERE account_id=a.id) bal ON true
+         WHERE a.user_id=$1 AND a.type = 'loan' AND a.is_hidden = FALSE AND (initial_balance + bal.total) < 0) AS loan_debt
     `, [userId]),
     pool.query(`
       SELECT t.date::text AS date, t.payee, t.amount, t.memo, c.name AS category, a.name AS account_name
@@ -98,6 +101,7 @@ async function buildContext(userId) {
     net_worth_estimate: {
       liquid_assets: Number(netWorth.rows[0].assets),
       credit_card_debt: Number(netWorth.rows[0].cc_debt),
+      loan_debt: Number(netWorth.rows[0].loan_debt),
     },
     recurring_bills_and_income: bills.rows.map(b => ({
       name: b.name,
