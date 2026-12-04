@@ -4,6 +4,7 @@ const requireAuth = require('../middleware/requireAuth');
 const { PlaidApi, PlaidEnvironments, Configuration, Products, CountryCode } = require('plaid');
 const { batchHistoryCategorize, batchAICategorize } = require('../lib/autocategorize');
 const { syncUser } = require('../lib/plaidSync');
+const { tallyTypeFor, signedBalance } = require('../lib/plaidHelpers');
 
 router.use(requireAuth);
 
@@ -66,25 +67,35 @@ router.post('/exchange', wrap(async (req, res) => {
 
     // For each Plaid account, create a matching Tally account if needed
     for (const pa of plaidAccounts) {
-      // Map Plaid type to Tally type
-      const type = pa.type === 'credit' ? 'credit'
-                 : pa.subtype === 'savings' ? 'savings'
-                 : pa.type === 'investment' ? 'investment'
-                 : 'checking';
+      const type = tallyTypeFor(pa);
 
-      // Create Tally account
-      const tallyAcct = await db.query(
-        `INSERT INTO accounts (user_id, name, type, initial_balance)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [req.userId, pa.name, type, pa.balances.current ?? 0]
-      );
-      const accountId = tallyAcct.rows[0].id;
+      // Re-linking an institution (e.g. after a Plaid login refresh) keeps the
+      // existing Tally account instead of creating a duplicate.
+      const existing = (await db.query(
+        `SELECT pa.account_id FROM plaid_accounts pa
+         JOIN accounts a ON a.id = pa.account_id
+         WHERE pa.plaid_account_id = $1 AND a.user_id = $2`,
+        [pa.account_id, req.userId]
+      )).rows[0];
+
+      let accountId = existing?.account_id;
+      if (!accountId) {
+        // Liabilities are stored as negative balances. This is only a starting
+        // point: every sync recomputes initial_balance from Plaid's current
+        // balance (see reconcileItemBalances in lib/plaidSync.js).
+        const tallyAcct = await db.query(
+          `INSERT INTO accounts (user_id, name, type, initial_balance)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [req.userId, pa.name, type, signedBalance(pa) ?? 0]
+        );
+        accountId = tallyAcct.rows[0].id;
+      }
 
       await db.query(
-        `INSERT INTO plaid_accounts (plaid_item_id, plaid_account_id, account_id)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (plaid_account_id) DO UPDATE SET account_id = $3`,
-        [plaidItemId, pa.account_id, accountId]
+        `INSERT INTO plaid_accounts (plaid_item_id, plaid_account_id, account_id, plaid_type, plaid_subtype)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (plaid_account_id) DO UPDATE SET plaid_item_id = $1, account_id = $3, plaid_type = $4, plaid_subtype = $5`,
+        [plaidItemId, pa.account_id, accountId, pa.type, pa.subtype]
       );
     }
 

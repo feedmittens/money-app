@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
 import type { Account, Attachment, Category, Transaction } from '../types';
+import { isLiability } from '../types';
 import type { TransactionPage } from '../api';
 import SortTh from './SortTh';
 import CategoryPicker from './CategoryPicker';
@@ -123,7 +124,7 @@ export default function AccountRegister({ accountId, accounts, onBalanceChange, 
   const quickAttachRef = useRef<HTMLInputElement>(null);
 
   const account = accounts.find(a => a.id === accountId);
-  const isCredit = account?.type === 'credit';
+  const isCredit = isLiability(account?.type);
   const otherAccounts = accounts.filter(a => a.id !== accountId);
   const totalPages = Math.ceil(total / PAGE_SIZE);
 

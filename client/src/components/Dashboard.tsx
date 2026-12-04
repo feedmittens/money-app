@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { Account, Bill, ForecastPoint, NewsItem, NewsResponse, NewsFeed, View } from '../types';
+import { isLiability } from '../types';
 import { getBills, getForecast, getNews, getNewsFeeds, addNewsFeed, deleteNewsFeed } from '../api';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -135,8 +136,8 @@ export default function Dashboard({ accounts, onNavigate }: Props) {
   const news: NewsItem[] = newsResp?.items ?? [];
 
   // Account summary
-  const assets      = accounts.filter(a => a.type !== 'credit').reduce((s, a) => s + Number(a.balance), 0);
-  const liabilities = accounts.filter(a => a.type === 'credit').reduce((s, a) => s + Math.abs(Math.min(Number(a.balance), 0)), 0);
+  const assets      = accounts.filter(a => !isLiability(a.type)).reduce((s, a) => s + Number(a.balance), 0);
+  const liabilities = accounts.filter(a => isLiability(a.type)).reduce((s, a) => s + Math.abs(Math.min(Number(a.balance), 0)), 0);
   const netWorth    = assets - liabilities;
 
   // Upcoming bills — next 30 days

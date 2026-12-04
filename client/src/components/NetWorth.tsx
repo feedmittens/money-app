@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { Account, NetWorthPoint } from '../types';
+import { isLiability } from '../types';
 import { getNetWorth } from '../api';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -30,8 +31,8 @@ export default function NetWorth({ accounts }: Props) {
   const first   = data[0];
   const change  = latest && first ? latest.net_worth - first.net_worth : 0;
 
-  const totalAssets      = accounts.filter(a => a.type !== 'credit' && !a.is_hidden).reduce((s, a) => s + Number(a.balance), 0);
-  const totalLiabilities = accounts.filter(a => a.type === 'credit' && !a.is_hidden).reduce((s, a) => s + Math.abs(Math.min(Number(a.balance), 0)), 0);
+  const totalAssets      = accounts.filter(a => !isLiability(a.type) && !a.is_hidden).reduce((s, a) => s + Number(a.balance), 0);
+  const totalLiabilities = accounts.filter(a => isLiability(a.type) && !a.is_hidden).reduce((s, a) => s + Math.abs(Math.min(Number(a.balance), 0)), 0);
   const currentNetWorth  = totalAssets - totalLiabilities;
 
   return (

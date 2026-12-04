@@ -1,4 +1,5 @@
 const router      = require('express').Router();
+const { isLiability } = require('../lib/plaidHelpers');
 const pool        = require('../pg');
 const requireAuth = require('../middleware/requireAuth');
 
@@ -30,7 +31,7 @@ router.get('/', wrap(async (req, res) => {
       )).rows[0];
       const balance = parseFloat(acct.initial_balance) + parseFloat(sumRow.total);
 
-      if (acct.type === 'credit') {
+      if (isLiability(acct.type)) {
         if (balance < 0) liabilities += Math.abs(balance);
         else assets += balance;
       } else {
